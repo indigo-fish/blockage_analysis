@@ -31,10 +31,14 @@ plt.rcParams.update({
 })
 
 def destagger_xr(da, dim, new_dim_name):
-    return 0.5 * (
-            da.isel({dim: slice(0, -1)}) +
-            da.isel({dim: slice(1, None)})
-    ).rename({dim: new_dim_name})
+    lower = da.isel({dim: slice(0, -1)})
+    upper = da.isel({dim: slice(1, None)})
+
+    upper = upper.assign_coords({dim: lower[dim]})
+
+    return (0.5 * (lower + upper)).rename(
+        {dim: new_dim_name}
+    )
 
 def load_data(file):
     ds = xr.open_dataset(
@@ -42,7 +46,6 @@ def load_data(file):
     )
 
     T = ds["T"]
-    T00 = ds["T00"]
     PH = ds["PH"]
     PHB = ds["PHB"]
 
@@ -50,7 +53,7 @@ def load_data(file):
 
     Z_destag = destagger_xr(Z, "bottom_top_stag", "bottom_top")
 
-    theta = T + T00
+    theta = T + 300
 
     data_dict = {"Z": Z_destag, "theta": theta}
 
@@ -61,15 +64,20 @@ def make_vertical_profile(data_dict):
     west_east = data_dict["Z"].coords["west_east"]
     south_north = data_dict["Z"].coords["south_north"]
 
-    # take Z at the middle of the domain in west_east and south_north
-    mid_x = west_east[len(west_east) // 2]
-    mid_y = south_north[len(south_north) // 2]
+    Z = data_dict["Z"]
 
-    Z = data_dict["Z"].isel(Time=0, west_east=mid_x, south_north=mid_y).compute()
+    mid_x = Z.sizes["west_east"] // 2
+    mid_y = Z.sizes["south_north"] // 2
+
+    Z = Z.isel(
+        Time=0,
+        west_east=mid_x,
+        south_north=mid_y
+    ).compute()
     theta = data_dict["theta"]
 
     # Compute the mean over time and horizontal dimensions
-    theta_mean = theta.mean(dim=["Time", "west_east", "south_north"])
+    theta_mean = theta.mean(dim=["Time", "west_east", "south_north"]).compute()
 
     return Z, theta_mean
 
@@ -80,7 +88,12 @@ def plot_vertical_profile(Z, theta_mean, figure_dir, file):
     plt.ylabel("Height (m)")
     plt.title(f"Vertical Profile of Potential Temperature - {file.name}")
     plt.grid()
-    plt.savefig(figure_dir / f"vertical_profile_{file.name}.png")
+    plt.savefig(
+        figure_dir /
+        f"vertical_profile_{file.parent.name}_{file.name}.png",
+        dpi=150,
+        bbox_inches="tight"
+    )
     plt.close()
 
 def main( files, figure_dir):
@@ -92,7 +105,13 @@ def main( files, figure_dir):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Plot vertical profile of potential temperature.")
-    parser.add_argument("--files", nargs="+", required=True, help="List of data files to process.")
+    parser.add_argument(
+        "--files",
+        nargs="+",
+        type=Path,
+        required=True,
+        help="List of data files to process."
+    )
     parser.add_argument("--figure_dir", type=Path, required=True, help="Directory to save the figure.")
 
     args = parser.parse_args()

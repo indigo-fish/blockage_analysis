@@ -42,6 +42,13 @@ def read_filenames_from_csv(csv_path):
     return files
 
 def load_data(data_dir, files):
+    files = [
+        str(Path(f).resolve(strict=True))
+        for f in files
+    ]
+    for f in files:
+        if not Path(f).is_file():
+            print(f"Missing file: {f}")
     ds = xr.open_mfdataset(
         [data_dir / file for file in files],
         engine="netcdf4",
